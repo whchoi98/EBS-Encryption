@@ -2,26 +2,26 @@
 
 운영 중인 AWS 환경의 EBS 볼륨을 서비스 중단 없이(또는 최소 다운타임으로) 암호화 전환하는 자동화 도구 모음입니다.
 
-## 📋 목차
+## 목차
 
-- [개요](#개요)
-- [사전 요구사항](#사전-요구사항)
-- [도구 구성](#도구-구성)
-- [실행 가이드](#실행-가이드)
-- [랩 환경 구성](#랩-환경-구성)
-- [영향도 분석](#영향도-분석)
-- [문제 해결](#문제-해결)
-- [정리](#정리)
+1. [개요](#1-개요)
+2. [사전 요구사항](#2-사전-요구사항)
+3. [도구 구성](#3-도구-구성)
+4. [실행 가이드](#4-실행-가이드)
+5. [랩 환경 구성](#5-랩-환경-구성)
+6. [영향도 분석](#6-영향도-분석)
+7. [문제 해결](#7-문제-해결)
+8. [정리](#8-정리)
 
-## 🚀 개요
+## 1. 개요
 
-### 핵심 제약사항
+### 1.1 핵심 제약사항
 
 - **기존 비암호화 EBS 볼륨은 직접 암호화할 수 없음**
 - 스냅샷 → 암호화 복사 → 새 볼륨 생성 과정이 필수
 - 리전 기본 암호화 활성화는 **신규 볼륨에만** 적용 (기존 볼륨 영향 없음)
 
-### 대상별 전환 방법
+### 1.2 대상별 전환 방법
 
 | 대상 | 방법 | 다운타임 |
 |------|------|---------|
@@ -30,7 +30,7 @@
 | EKS PVC (데이터 볼륨) | VolumeSnapshot → 암호화 PVC 복원 | ~1-2분 |
 | 일반 EC2 (루트 볼륨) | AMI 복사 암호화 또는 스냅샷 방식 | 수초~수분 |
 
-### 아키텍처
+### 1.3 아키텍처
 
 ```
 ┌──────────────────────────────────────────────────────┐
@@ -50,7 +50,7 @@
 └──────────────────────────────────────────────────────┘
 ```
 
-## 📋 사전 요구사항
+## 2. 사전 요구사항
 
 - AWS CLI 구성 완료
 - EKS 클러스터 접근 가능 (kubectl)
@@ -59,7 +59,7 @@
 - jq 설치
 - 필요 IAM 권한: EC2 (볼륨/스냅샷), KMS, EKS
 
-## 🔧 도구 구성
+## 3. 도구 구성
 
 ```
 ~/EBS-encryption/
@@ -77,9 +77,9 @@
 | `2-setup-snapshot-controller.sh` | Snapshot CRD + Controller + StorageClass 설치 | 클러스터당 1회 실행 |
 | `3-migrate-pvc.sh` | PVC 단위 암호화 마이그레이션 | PVC별 반복 실행 |
 
-## 📖 실행 가이드
+## 4. 실행 가이드
 
-### Step 1: EBS 암호화 현황 점검
+### 4.1 Step 1: EBS 암호화 현황 점검
 
 ```bash
 # Python 버전 (대규모 환경 권장, API 최소 호출)
@@ -92,8 +92,8 @@ python3.12 1-check-ebs-status.py
 출력 내용:
 - 리전 기본 EBS 암호화 설정
 - EKS 클러스터 / 노드 그룹 정보 (EC2 Name 태그 기반, eksctl 불필요)
-- 🔐 암호화된 볼륨 목록 (EKS 노드 표시)
-- ⚠️ 비암호화 볼륨 목록
+- 암호화된 볼륨 목록 (EKS 노드 표시)
+- 비암호화 볼륨 목록
 
 ```
 ▶ 전체 볼륨: 37개 (암호화: 11개 / 비암호화: 26개)
@@ -110,7 +110,7 @@ python3.12 1-check-ebs-status.py
   i-0cd91d3da3d4ef367  vol-038085c5ac010a8ad  20GB gp3  /dev/xvda  -         -
 ```
 
-### Step 2: CSI Snapshot Controller 설치
+### 4.2 Step 2: CSI Snapshot Controller 설치
 
 ```bash
 ./2-setup-snapshot-controller.sh
@@ -122,7 +122,7 @@ python3.12 1-check-ebs-status.py
 - `gp3-encrypted` StorageClass (ebs.csi.aws.com, gp3, 암호화, 볼륨 확장 가능)
 - `ebs-snapshot-class` VolumeSnapshotClass (Retain 정책)
 
-### Step 3: PVC 암호화 마이그레이션
+### 4.3 Step 3: PVC 암호화 마이그레이션
 
 ```bash
 ./3-migrate-pvc.sh <namespace> <pvc-name> [storage-class]
@@ -143,13 +143,13 @@ python3.12 1-check-ebs-status.py
 [6/6] 검증          새 EBS 볼륨 암호화 상태 + KMS 키 확인
 ```
 
-> ⚠️ **StatefulSet**: PVC 자동 교체 불가. 스크립트가 수동 교체 가이드를 출력합니다.
+> 주의: StatefulSet은 PVC 자동 교체 불가. 스크립트가 수동 교체 가이드를 출력합니다.
 
-> ⚠️ **CSI Provisioner 필수**: `kubernetes.io/aws-ebs` (in-tree)로 생성된 PVC는 CSI 스냅샷 불가. `ebs.csi.aws.com` StorageClass 필요.
+> 주의: CSI Provisioner 필수. `kubernetes.io/aws-ebs` (in-tree)로 생성된 PVC는 CSI 스냅샷 불가. `ebs.csi.aws.com` StorageClass 필요.
 
-## 🧪 랩 환경 구성
+## 5. 랩 환경 구성
 
-### 1. 테스트용 노드 그룹 생성
+### 5.1 테스트용 노드 그룹 생성
 
 ```yaml
 # lab-nodegroups.yaml
@@ -181,7 +181,7 @@ managedNodeGroups:
 eksctl create nodegroup --config-file=lab-nodegroups.yaml
 ```
 
-### 2. CSI 기반 비암호화 StorageClass 생성
+### 5.2 CSI 기반 비암호화 StorageClass 생성
 
 ```bash
 kubectl apply -f - <<EOF
@@ -196,7 +196,7 @@ volumeBindingMode: WaitForFirstConsumer
 EOF
 ```
 
-### 3. 테스트 앱 배포
+### 5.3 테스트 앱 배포
 
 ```bash
 kubectl apply -f - <<'EOF'
@@ -253,7 +253,7 @@ spec:
 EOF
 ```
 
-### 4. 랩 실행
+### 5.4 랩 실행
 
 ```bash
 # Step 1: 현황 점검
@@ -271,22 +271,22 @@ POD=$(kubectl get pods -n pvc-lab -l app=pvc-app -o jsonpath='{.items[0].metadat
 kubectl exec $POD -n pvc-lab -- wc -l /data/records.txt
 ```
 
-## 📊 영향도 분석
+## 6. 영향도 분석
 
 실제 테스트 결과 (10GB PVC 기준):
 
 | 항목 | Before | After |
 |------|--------|-------|
 | PVC | lab-data (gp2-csi) | lab-data-encrypted (gp3-encrypted) |
-| EBS 암호화 | ❌ False | ✅ True |
+| EBS 암호화 | False | True |
 | 볼륨 타입 | gp2 | gp3 |
 | KMS 키 | - | arn:aws:kms:...:key/0068e58b... |
-| 데이터 무결성 | 100 records | 100 records ✅ |
+| 데이터 무결성 | 100 records | 100 records (검증 완료) |
 | 총 소요 시간 | - | 약 122초 |
 | 앱 다운타임 | - | ~60-90초 |
 | 수동 개입 | - | 0회 (완전 자동) |
 
-### 다운타임 구간 상세
+### 6.1 다운타임 구간 상세
 
 ```
 [0s]    스케일다운 시작
@@ -297,7 +297,7 @@ kubectl exec $POD -n pvc-lab -- wc -l /data/records.txt
 [~120s] 새 Pod Running          ← 이미지 풀 + 볼륨 attach
 ```
 
-### VolumeSnapshot 방식의 효과
+### 6.2 VolumeSnapshot 방식의 효과
 
 | 항목 | 데이터 복사 (cp) 방식 | VolumeSnapshot 방식 |
 |------|---------------------|-------------------|
@@ -309,17 +309,17 @@ kubectl exec $POD -n pvc-lab -- wc -l /data/records.txt
 
 Snapshot Controller 설치 후 암호화 외에도 백업/복원, 클론, DR에 활용 가능합니다.
 
-## 🔍 문제 해결
+## 7. 문제 해결
 
-### "cannot find CSI PersistentVolumeSource"
+### 7.1 "cannot find CSI PersistentVolumeSource"
 
 PVC가 in-tree provisioner (`kubernetes.io/aws-ebs`)로 생성됨. CSI 기반 StorageClass(`ebs.csi.aws.com`)로 PVC를 재생성해야 합니다.
 
-### PV가 Pending 상태
+### 7.2 PV가 Pending 상태
 
 `WaitForFirstConsumer` 모드에서 정상 동작. Pod가 스케줄되면 자동 바인딩됩니다.
 
-### 워크로드 자동 감지 실패
+### 7.3 워크로드 자동 감지 실패
 
 ```bash
 kubectl get deploy,statefulset -n <namespace> -o json | \
@@ -327,9 +327,9 @@ kubectl get deploy,statefulset -n <namespace> -o json | \
   '.items[] | select(.spec.template.spec.volumes[]?.persistentVolumeClaim.claimName==$pvc) | "\(.kind)/\(.metadata.name)"'
 ```
 
-## 🧹 정리
+## 8. 정리
 
-### 랩 환경 정리
+### 8.1 랩 환경 정리
 
 ```bash
 kubectl delete namespace pvc-lab
@@ -337,7 +337,7 @@ eksctl delete nodegroup --cluster eksworkshop --name lab-unencrypted
 eksctl delete nodegroup --cluster eksworkshop --name lab-encrypted
 ```
 
-### 마이그레이션 후 정리
+### 8.2 마이그레이션 후 정리
 
 ```bash
 # 데이터 확인 후 기존 PVC 삭제
@@ -345,7 +345,7 @@ kubectl delete pvc <old-pvc> -n <namespace>
 kubectl delete volumesnapshot <snapshot> -n <namespace>
 ```
 
-## ⚠️ 주의사항
+## 주의사항
 
 - **StatefulSet PVC**: 자동 교체 불가. StatefulSet 삭제 후 재생성 필요
 - **in-tree provisioner**: CSI 스냅샷 불가. CSI StorageClass로 재생성 필요
